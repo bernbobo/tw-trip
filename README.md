@@ -1,6 +1,6 @@
 # 台湾行程地图
 
-两人的台湾行程，2026 年 12 月 16–21 日。静态页面，不用构建。用浏览器打开仓库根目录的 `index.html` 即可（Leaflet 和地图瓦片从 CDN 加载，需要联网）。
+两人的台湾行程，2026 年 12 月 16–21 日。静态页面，不用构建。用浏览器打开仓库根目录的 `index.html` 即可（Leaflet 和地图瓦片从 CDN 加载，需要联网）。底图是 OpenStreetMap：CARTO Positron / Voyager 现在会返回 “API key required” 水印，所以没有用那一层。
 
 页面带 `noindex`，这是私人行程，不希望被搜索引擎收录。
 
