@@ -2,6 +2,8 @@
 
 两人的台湾行程，2026 年 12 月 16–21 日。静态页面，不用构建。用浏览器打开仓库根目录的 `index.html` 即可（Leaflet 和地图瓦片从 CDN 加载，需要联网）。底图是 OpenStreetMap：CARTO Positron / Voyager 现在会返回 “API key required” 水印，所以没有用那一层。
 
+種草清單來自表裡的「食物種草」和「購物種草」。單一門市在地圖的種草層，連鎖茶飲和日用品只在清單裡。
+
 页面带 `noindex`，这是私人行程，不希望被搜索引擎收录。
 
 ## 开启 GitHub Pages

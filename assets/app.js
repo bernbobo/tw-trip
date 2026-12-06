@@ -42,6 +42,10 @@
     cats: new Set(CATS.map(function (c) { return c[0]; })),
     showOptional: true,
     showWish: false,
+    wishView: false,
+    wishCities: new Set(["臺北", "臺南", "高雄"]),
+    wishCats: new Set(["eat", "drink", "shop"]),
+    wishCityTouched: false,
     selected: null,
     filtersOpen: false,
     headsDismissed: false,
@@ -351,7 +355,7 @@
       }));
       addMarker(city.id, [city.lat, city.lng], { type: "city", city: city, title: city.n, z: 400 }, cityLayer, false);
     });
-    const wishPts = addWishes(null) || [];
+    const wishPts = addWishes() || [];
     const placed = spread(wishPts);
     wishPts.forEach(function (item) {
       const at = placed.get(item.id) || L.latLng(item.lat, item.lng);
@@ -359,12 +363,27 @@
     });
   }
 
-  function addWishes(cities) {
+  function wishCatLabel(c) {
+    if (c === "eat") return "吃";
+    if (c === "drink") return "喝";
+    if (c === "shop") return "買";
+    return CAT_LABEL[c] || "";
+  }
+  function wishOnMap(w) {
+    if (!state.showWish || w.lat == null || w.lng == null) return false;
+    if (!state.wishCats.has(w.c) || !state.wishCities.has(w.ct)) return false;
+    if ((w.c === "eat" || w.c === "drink" || w.c === "shop") && !state.cats.has(w.c)) return false;
+    if (!state.wishView && !state.wishCityTouched && state.day !== 0) {
+      const cities = activeCities();
+      if (cities && !cities.has(w.ct)) return false;
+    }
+    return true;
+  }
+  function addWishes() {
     if (!state.showWish) return;
     const pts = [];
     TRIP.wishlist.forEach(function (w) {
-      if (cities && !cities.has(w.ct)) return;
-      if (!state.cats.has(w.c)) return;
+      if (!wishOnMap(w)) return;
       pts.push({ id: w.id, lat: w.lat, lng: w.lng, wish: w });
     });
     return pts;
@@ -380,7 +399,7 @@
         points.push({ id: p.id, lat: p.lat, lng: p.lng, place: p, num: nums.get(p.id) || 0 });
       });
     });
-    const wishPts = addWishes(activeCities()) || [];
+    const wishPts = addWishes() || [];
     const placed = spread(points.concat(wishPts));
     const line = [];
     day.slots.forEach(function (slot) {
@@ -576,28 +595,59 @@
     sheetBody.innerHTML = html;
   }
 
-  function wishSection() {
-    if (!state.showWish) return "";
-    const cities = activeCities();
-    const list = TRIP.wishlist.filter(function (w) { return !cities || cities.has(w.ct); });
-    if (!list.length) return '<p class="blurb">这个范围没有种草点。</p>';
-    const order = ["臺北", "臺中", "臺南", "高雄"];
-    let html = '<div class="wish-block"><div class="section-label">种草</div>';
+  function wishPinRows(list) {
+    if (!list.length) return '<p class="blurb">沒有符合的店。</p>';
+    const order = ["臺北", "臺南", "高雄"];
+    let html = "";
     order.forEach(function (ct) {
       const rows = list.filter(function (w) { return w.ct === ct; });
       if (!rows.length) return;
-      if (!cities) html += '<div class="wish-city">' + esc(ct) + "</div>";
+      html += '<div class="wish-city">' + esc(ct) + "</div>";
       rows.forEach(function (w) {
-        const hours = (w.hoursList.find(function (h) { return h.day === state.day; }) || {}).hours || "";
-        html += '<div class="row' + (state.cats.has(w.c) ? "" : " dim") + '">' +
-          '<button type="button" class="wish-row" data-act="place" data-id="' + esc(w.id) + '">' +
+        html += '<div class="row"><button type="button" class="wish-row" data-act="place" data-id="' + esc(w.id) + '">' +
           '<span class="num wish">草</span><span class="txt"><span class="nm">' + esc(w.n) +
-          ' <span class="badge">' + esc(CAT_LABEL[w.c] || "") + "</span></span>" +
-          (hours ? '<span class="meta">' + esc(hours) + "</span>" : "") +
+          ' <span class="badge">' + esc(wishCatLabel(w.c)) + "</span></span>" +
+          (w.tip ? '<span class="meta">' + esc(w.tip) + "</span>" : "") +
           "</span></button></div>";
       });
     });
-    return html + "</div>";
+    return html;
+  }
+  function guideItem(item) {
+    const href = item.href ? safeHref(item.href) : "";
+    return '<article class="guide-item"><div class="nm">' + esc(item.n) + "</div>" +
+      (item.order ? '<p class="meta">' + esc(item.order) + "</p>" : "") +
+      (item.note ? '<p class="meta">' + esc(item.note) + "</p>" : "") +
+      (href ? '<p class="slot-links"><a class="link" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">來源</a></p>' : "") +
+      "</article>";
+  }
+  function wishPageHtml() {
+    const guide = TRIP.wishGuide || { teas: [], goods: [], more: [], teaNote: "" };
+    const pins = TRIP.wishlist.filter(function (w) {
+      return w.lat != null && state.wishCities.has(w.ct) && state.wishCats.has(w.c);
+    });
+    const cityChips = ["臺北", "臺南", "高雄"].map(function (ct) {
+      const on = state.wishCities.has(ct);
+      return '<button type="button" class="chip' + (on ? " on" : "") + '" data-act="wishcity" data-city="' + ct + '" aria-pressed="' + on + '">' + ct + "</button>";
+    }).join("");
+    const catChips = [["eat", "吃"], ["drink", "喝"], ["shop", "買"]].map(function (pair) {
+      const on = state.wishCats.has(pair[0]);
+      return '<button type="button" class="chip ' + pair[0] + (on ? " on" : "") + '" data-act="wishcat" data-cat="' + pair[0] + '" aria-pressed="' + on + '">' + pair[1] + "</button>";
+    }).join("");
+    return '<div class="wishpage"><div class="wishfilters">' + cityChips + catChips + "</div>" +
+      '<div class="section-label">地圖上的店</div>' + wishPinRows(pins) +
+      '<div class="section-label">連鎖茶飲</div><p class="quiet">' + esc(guide.teaNote || "") + "</p>" +
+      guide.teas.map(guideItem).join("") +
+      '<div class="section-label">購物</div>' + guide.goods.map(guideItem).join("") +
+      '<div class="section-label">其他</div>' + guide.more.map(guideItem).join("") +
+      "</div>";
+  }
+  function wishSection() {
+    if (!state.showWish || state.wishView) return "";
+    const list = TRIP.wishlist.filter(wishOnMap);
+    if (!list.length) return "";
+    return '<div class="wish-block"><div class="section-label">種草</div>' + wishPinRows(list) +
+      '<p class="slot-links"><button type="button" class="link" data-act="wishpage">看完整種草清單</button></p></div>';
   }
 
   function renderDetail() {
@@ -637,16 +687,17 @@
       return;
     }
     const w = item.wish;
-    const hours = w.hoursList.map(function (h) {
+    const hours = (w.hoursList || []).filter(function (h) { return h.hours; }).map(function (h) {
       return '<li class="' + (h.day === state.day ? "now" : "") + '">' + esc(h.label) + " · " + esc(h.hours) + "</li>";
     }).join("");
     sheetBody.innerHTML =
-      '<div class="detail"><div class="detail-kicker"><i class="dot ' + esc(w.c) + '"></i>种草 · ' + esc(w.ct) + "</div>" +
+      '<div class="detail"><div class="detail-kicker"><i class="dot ' + esc(w.c) + '"></i>種草 · ' + esc(w.ct) + " · " + esc(wishCatLabel(w.c)) + "</div>" +
       "<h3>" + esc(w.n) + "</h3>" +
-      (w.tip ? '<p class="kv"><b>备注</b>' + esc(w.tip) + "</p>" : "") +
-      '<p class="kv"><b>行程里的营业时间</b></p><ul class="hours-list">' + hours + "</ul>" +
+      (w.tip ? '<p class="kv"><b>備註</b>' + esc(w.tip) + "</p>" : "") +
+      (hours ? '<p class="kv"><b>營業</b></p><ul class="hours-list">' + hours + "</ul>" : "") +
+      ((w.links && w.links.length) ? '<div class="slot-links">' + linkHtml(w.links) + "</div>" : "") +
       (w.a ? '<p class="kv"><b>地址</b>' + esc(w.a) + "</p>" : "") +
-      '<a class="maps" href="' + esc(mapsHref(w.n, w.a, w.ct)) + '" target="_blank" rel="noopener noreferrer">在 Google 地图中打开</a></div>';
+      '<a class="maps" href="' + esc(mapsHref(w.n, w.a, w.ct)) + '" target="_blank" rel="noopener noreferrer">在 Google 地圖中打開</a></div>';
   }
 
   function renderSheet() {
@@ -656,6 +707,12 @@
       sheetHead.innerHTML =
         '<div class="head-tools"><button type="button" class="back" data-act="back">返回</button>' + tool + "</div>";
       renderDetail();
+    } else if (state.wishView) {
+      sheetHead.innerHTML =
+        '<div class="head-tools">' + tool + "</div>" +
+        '<article class="daycard"><p class="kicker">清單</p><h2>種草</h2>' +
+        '<p class="quiet">單一門市在地圖上。連鎖和日用品只列在下面。</p></article>';
+      sheetBody.innerHTML = wishPageHtml();
     } else {
       sheetHead.innerHTML =
         '<div class="head-tools">' + tool + "</div>" +
@@ -680,10 +737,11 @@
     const allOn = CATS.every(function (pair) { return state.cats.has(pair[0]); });
     const extra = (allOn ? "" : '<button type="button" class="zoomchip" data-act="allcats">全部</button>') +
       '<button type="button" class="chip toggle' + (state.showOptional ? " on" : "") + '" data-act="opt" aria-pressed="' + state.showOptional + '">显示备选</button>' +
-      '<button type="button" class="chip toggle' + (state.showWish ? " on" : "") + '" data-act="wish" aria-pressed="' + state.showWish + '">种草层</button>' +
+      '<button type="button" class="chip toggle' + (state.showWish ? " on" : "") + '" data-act="wish" aria-pressed="' + state.showWish + '">種草層</button>' +
       '<button type="button" class="zoomchip" data-act="heads">提醒</button>';
     topEl.innerHTML =
       '<div class="floatbar"><div class="pills" role="tablist">' + tabs + "</div>" +
+      '<button type="button" class="filter-toggle wish-tab' + (state.wishView ? " on" : "") + '" data-act="wishpage" aria-pressed="' + state.wishView + '">種草</button>' +
       '<button type="button" class="filter-toggle' + (state.filtersOpen ? " on" : "") + '" data-act="filters" aria-expanded="' + state.filtersOpen + '">筛选</button></div>' +
       '<div class="filterrow">' + chips + extra + "</div>";
     app.classList.toggle("filters-open", state.filtersOpen);
@@ -713,6 +771,7 @@
   function openDay(day, mode) {
     state.day = day;
     state.selected = null;
+    state.wishView = false;
     if (mode) state.day3Mode = mode;
     writeHash();
     renderAll({ fit: true, animate: true, collapse: true });
@@ -808,10 +867,29 @@
       state.showOptional = !state.showOptional;
       state.selected = null;
       renderAll({ fit: true, animate: true });
-    } else if (act === "wish") {
+    }     else if (act === "wish") {
       state.showWish = !state.showWish;
       state.selected = null;
       renderAll({ fit: true, animate: true });
+    } else if (act === "wishpage") {
+      state.wishView = !state.wishView;
+      state.selected = null;
+      if (state.wishView) state.showWish = true;
+      renderAll({ fit: !!state.wishView, animate: true });
+      if (state.wishView && mobile()) setSheetLevel(1);
+    } else if (act === "wishcity") {
+      const ct = t.dataset.city;
+      if (state.wishCities.has(ct)) state.wishCities.delete(ct);
+      else state.wishCities.add(ct);
+      state.wishCityTouched = true;
+      state.showWish = true;
+      renderAll({ fit: true, animate: true });
+    } else if (act === "wishcat") {
+      const cat = t.dataset.cat;
+      if (state.wishCats.has(cat)) state.wishCats.delete(cat);
+      else state.wishCats.add(cat);
+      state.showWish = true;
+      renderAll({ fit: false });
     } else if (act === "mode") {
       state.day3Mode = t.dataset.mode;
       state.selected = null;
