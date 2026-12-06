@@ -16,6 +16,7 @@
     return;
   }
 
+  const ACCENT = "#2f6a64";
   const CATS = [
     ["eat", "吃"],
     ["drink", "喝"],
@@ -25,6 +26,15 @@
     ["hotel", "酒店"],
   ];
   const CAT_LABEL = Object.fromEntries(CATS);
+  const ICONS = {
+    eat: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 2.2v3.4M3.3 2.2v2.4c0 .8.5 1.3 1.7 1.3S6.7 5.4 6.7 4.6V2.2M5 6.1V13.5M10.2 2.4c.9 1.5 1.3 2.7 1.3 4.2 0 1.1-.7 1.9-1.7 2.1V13.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
+    drink: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 3.2h7.2v4.2a3.6 3.6 0 0 1-7.2 0V3.2zM11.2 4.4h1.1a1.7 1.7 0 0 1 0 3.4h-1.1" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    shop: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6.2h8l-.7 7H4.7L4 6.2zM6.1 6.2V4.7a1.9 1.9 0 0 1 3.8 0v1.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    bar: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.6 2.4h6.8L10 8.2a2.2 2.2 0 0 1-4 0L4.6 2.4zM8 8.4V13M6.1 13.4h3.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    sight: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.4 12.6 6.2 6.4 8.4 9.3 10.3 6.8 13.6 12.6z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></svg>',
+    hotel: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.6 7.2 8 2.8l5.4 4.4V13H9.6V9.2H6.4V13H2.6V7.2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></svg>',
+    wish: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 9.1 6.2 13.2 8 9.1 9.8 8 13.8 6.9 9.8 2.8 8 6.9 6.2z" fill="currentColor"/></svg>',
+  };
 
   const state = {
     day: 0,
@@ -33,7 +43,11 @@
     showOptional: true,
     showWish: false,
     selected: null,
-    forceHeads: false,
+    filtersOpen: false,
+    headsDismissed: false,
+    headsOpen: false,
+    sheetLevel: 0,
+    peekH: 172,
   };
 
   const catalog = new Map();
@@ -53,7 +67,6 @@
 
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
-  const PEEK = 196;
 
   function mobile() {
     return window.matchMedia("(max-width: 859px)").matches;
@@ -127,24 +140,30 @@
     });
     return map;
   }
-  function openHeight() {
-    return Math.round(window.innerHeight * 0.66);
+  function sheetStops() {
+    const h = window.innerHeight;
+    return [state.peekH || 172, Math.round(h * 0.5), Math.round(h * 0.9)];
   }
   function setSheetHeight(h) {
     if (!mobile()) return;
-    const max = Math.round(window.innerHeight * 0.78);
+    const max = Math.round(window.innerHeight * 0.92);
     const next = Math.max(132, Math.min(max, Math.round(h)));
     sheet.style.height = next + "px";
     document.documentElement.style.setProperty("--sheet-h", next + "px");
   }
-  function bumpSheet() {
-    if (!mobile()) return;
-    const want = Math.min(Math.round(window.innerHeight * 0.5), 460);
-    if (sheet.offsetHeight < want) setSheetHeight(want);
+  function setSheetLevel(level) {
+    state.sheetLevel = level;
+    setSheetHeight(sheetStops()[level]);
+  }
+  function fitPeek() {
+    if (!mobile() || state.sheetLevel !== 0) return;
+    const needed = handle.offsetHeight + sheetHead.offsetHeight + 4;
+    state.peekH = Math.min(Math.max(needed, 148), Math.round(window.innerHeight * 0.42));
+    setSheetHeight(state.peekH);
   }
 
   const map = L.map(mapEl, {
-    zoomControl: true,
+    zoomControl: false,
     attributionControl: true,
     minZoom: 6,
     maxZoom: 19,
@@ -152,29 +171,32 @@
     zoomDelta: 1,
     wheelPxPerZoomLevel: 70,
   });
+  /* CARTO Positron/Voyager currently return an API-key watermark, so this stays on OSM. */
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
     subdomains: "abc",
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   }).addTo(map);
+  L.control.zoom({ position: "bottomright" }).addTo(map);
   map.attributionControl.setPrefix(false);
   map.getContainer().setAttribute("aria-label", "台湾行程地图");
 
   const routeLayer = L.layerGroup().addTo(map);
   const cluster = L.markerClusterGroup({
-    maxClusterRadius: 36,
+    maxClusterRadius: 40,
     spiderfyOnMaxZoom: true,
     showCoverageOnHover: false,
+    polygonOptions: { stroke: false, color: "transparent", opacity: 0, fillOpacity: 0, weight: 0 },
     zoomToBoundsOnClick: true,
     disableClusteringAtZoom: 17,
-    spiderfyDistanceMultiplier: 1.35,
+    spiderfyDistanceMultiplier: 1.4,
     removeOutsideVisibleBounds: false,
     iconCreateFunction: function (group) {
       return L.divIcon({
         className: "cluster-wrap",
         html: '<div class="cluster-bubble">' + group.getChildCount() + "</div>",
-        iconSize: [34, 34],
-        iconAnchor: [17, 17],
+        iconSize: [36, 36],
+        iconAnchor: [18, 18],
       });
     },
   }).addTo(map);
@@ -232,37 +254,37 @@
       if (isOptionalPin(p)) cls.push("is-opt");
       if (p.closed) cls.push("is-closed");
       if (on) cls.push("is-on");
-      const label = spec.num ? String(spec.num) : "";
+      const num = spec.num ? '<span class="pin-no">' + spec.num + "</span>" : "";
       return L.divIcon({
         className: "pin-wrap",
-        html: '<div class="' + cls.join(" ") + '">' + label + "</div>",
-        iconSize: [28, 28],
-        iconAnchor: [14, 14],
+        html: '<div class="' + cls.join(" ") + '">' + (ICONS[p.c] || "") + num + "</div>",
+        iconSize: [44, 26],
+        iconAnchor: [22, 13],
       });
     }
     if (spec.type === "hotel") {
       return L.divIcon({
         className: "pin-wrap",
-        html: '<div class="hotel-pin' + (on ? " is-on" : "") + '"><span>住</span></div>',
-        iconSize: [36, 36],
-        iconAnchor: [18, 18],
+        html: '<div class="hotel-pin' + (on ? " is-on" : "") + '">' + ICONS.hotel + "</div>",
+        iconSize: [42, 42],
+        iconAnchor: [21, 21],
       });
     }
     if (spec.type === "wish") {
       return L.divIcon({
         className: "pin-wrap",
-        html: '<div class="wish-pin' + (on ? " is-on" : "") + '"><span>草</span></div>',
-        iconSize: [34, 34],
-        iconAnchor: [17, 17],
+        html: '<div class="wish-pin' + (on ? " is-on" : "") + '">' + ICONS.wish + "</div>",
+        iconSize: [36, 36],
+        iconAnchor: [18, 18],
       });
     }
     const city = spec.city;
-    const anchor = city.float === "above" ? [42, 48] : city.float === "below" ? [42, -4] : [42, 22];
+    const anchor = city.float === "above" ? [39, 46] : city.float === "below" ? [39, -4] : [39, 21];
     return L.divIcon({
       className: "city-wrap",
       html: '<div class="city-pin' + (city.opt ? " is-opt" : "") + (on ? " is-on" : "") + '"><b>' +
         esc(city.n) + "</b><small>" + esc(city.sub) + "</small></div>",
-      iconSize: [84, 44],
+      iconSize: [78, 42],
       iconAnchor: anchor,
     });
   }
@@ -275,7 +297,7 @@
       title: spec.title || "",
     });
     if (finePointer && spec.title) {
-      marker.bindTooltip(esc(spec.title), { direction: "top", offset: [0, -14], opacity: 0.95, className: "tip" });
+      marker.bindTooltip(esc(spec.title), { direction: "top", offset: [0, -16], opacity: 0.96, className: "tip" });
     }
     marker.on("click", function (e) {
       L.DomEvent.stopPropagation(e);
@@ -305,10 +327,15 @@
     registry.clear();
   }
 
-  function drawLine(latlngs, style, casing) {
+  function drawLine(latlngs, style) {
     if (latlngs.length < 2) return;
-    routeLayer.addLayer(L.polyline(latlngs, Object.assign({ interactive: false, lineCap: "round", lineJoin: "round" }, casing)));
-    routeLayer.addLayer(L.polyline(latlngs, Object.assign({ interactive: false, lineCap: "round", lineJoin: "round" }, style)));
+    routeLayer.addLayer(L.polyline(latlngs, {
+      interactive: false, color: "#ffffff", weight: 6, opacity: 0.7, lineCap: "round", lineJoin: "round",
+      dashArray: style.dashArray || null,
+    }));
+    routeLayer.addLayer(L.polyline(latlngs, Object.assign({
+      interactive: false, color: ACCENT, weight: 2.25, opacity: 0.72, lineCap: "round", lineJoin: "round",
+    }, style)));
   }
 
   function renderOverview() {
@@ -316,15 +343,11 @@
     const byId = {};
     cities.forEach(function (c) { byId[c.id] = c; });
     const ll = function (id) { return [byId[id].lat, byId[id].lng]; };
-    drawLine([ll("tpe"), ll("tnn1"), ll("khh"), ll("tnn2")],
-      { color: "#c4472c", weight: 3.5, opacity: 0.95 },
-      { color: "#fff", weight: 7, opacity: 0.9 });
-    drawLine([ll("tpe"), ll("txg"), ll("tnn1")],
-      { color: "#1b3a4b", weight: 3, opacity: 0.9, dashArray: "2 9" },
-      { color: "#fff", weight: 7, opacity: 0.75, dashArray: "2 9" });
+    drawLine([ll("tpe"), ll("tnn1"), ll("khh"), ll("tnn2")], { dashArray: null, opacity: 0.85, weight: 2.5 });
+    drawLine([ll("tpe"), ll("txg"), ll("tnn1")], { dashArray: "2 8", opacity: 0.55, weight: 2 });
     cities.forEach(function (city) {
       routeLayer.addLayer(L.circleMarker([city.lat, city.lng], {
-        radius: 4, color: "#fff", weight: 2, fillColor: city.opt ? "#1b3a4b" : "#c4472c", fillOpacity: 1, interactive: false,
+        radius: 3.5, color: "#fff", weight: 2, fillColor: ACCENT, fillOpacity: city.opt ? 0.45 : 1, interactive: false,
       }));
       addMarker(city.id, [city.lat, city.lng], { type: "city", city: city, title: city.n, z: 400 }, cityLayer, false);
     });
@@ -367,17 +390,11 @@
         line.push([p.lat, p.lng]);
       });
     });
-    drawLine(line,
-      { color: "#1b3a4b", weight: 3, opacity: 0.9, dashArray: "7 8" },
-      { color: "#ffffff", weight: 7, opacity: 0.88 });
+    drawLine(line, { dashArray: "5 8", opacity: 0.7, weight: 2.25 });
     points.forEach(function (item) {
       const at = placed.get(item.id) || L.latLng(item.lat, item.lng);
       addMarker(item.id, at, {
-        type: "place",
-        place: item.place,
-        num: item.num,
-        title: item.place.n,
-        z: 200,
+        type: "place", place: item.place, num: item.num, title: item.place.n, z: 200,
       }, cluster, true);
     });
     wishPts.forEach(function (item) {
@@ -387,10 +404,7 @@
     if (state.cats.has("hotel")) {
       const hotel = TRIP.hotels[day.hotel];
       addMarker("hotel-" + hotel.k, [hotel.lat, hotel.lng], {
-        type: "hotel",
-        hotel: hotel,
-        title: hotel.n,
-        z: 700,
+        type: "hotel", hotel: hotel, title: hotel.n, z: 700,
       }, hotelLayer, false);
     }
   }
@@ -398,13 +412,16 @@
   function fitBounds(bounds, animate, maxZoom) {
     if (!bounds || !bounds.isValid || !bounds.isValid()) return;
     map.invalidateSize(false);
-    const bottom = mobile() ? 236 : 28;
-    map.fitBounds(bounds, {
-      paddingTopLeft: [20, 16],
-      paddingBottomRight: [20, bottom],
+    const topPad = state.filtersOpen || !mobile() ? 118 : 76;
+    const bottom = mobile() ? (parseInt(getComputedStyle(document.documentElement).getPropertyValue("--sheet-h"), 10) || state.peekH) + 18 : 28;
+    const opts = {
+      paddingTopLeft: [18, topPad],
+      paddingBottomRight: [18, bottom],
       maxZoom: maxZoom,
-      animate: !!animate && !reduceMotion,
-    });
+      duration: 0.75,
+    };
+    if (animate && !reduceMotion && map.flyToBounds) map.flyToBounds(bounds, opts);
+    else map.fitBounds(bounds, Object.assign({ animate: false }, opts));
   }
 
   function renderMap(fit, animate) {
@@ -420,8 +437,7 @@
     }
     registry.forEach(function (rec) {
       if (rec.spec.type === "wish") return;
-      const ll = rec.marker.getLatLng();
-      bounds.extend(ll);
+      bounds.extend(rec.marker.getLatLng());
     });
     if (state.showWish) {
       registry.forEach(function (rec) {
@@ -439,31 +455,39 @@
     }).join("");
   }
 
-  function headsFor(dayId) {
-    if (state.forceHeads || dayId === 0) return TRIP.heads;
+  function headItems(dayId) {
+    if (dayId === 0) return TRIP.heads;
     return TRIP.heads.filter(function (item) { return item.days.indexOf(dayId) !== -1; });
   }
 
-  function headsHtml(items) {
+  function noteHtml(dayId) {
+    if (state.headsDismissed) return "";
+    const items = headItems(dayId);
     if (!items.length) return "";
-    return '<div class="heads" id="heads"><h2>行前注意</h2><ul>' +
-      items.map(function (item) { return "<li>" + esc(item.text) + "</li>"; }).join("") +
-      "</ul></div>";
+    if (!state.headsOpen) {
+      const label = dayId === 0 ? "闭店提醒 · " + TRIP.heads.length : "这天有店休息";
+      return '<div class="note" id="heads"><button type="button" class="note-open" data-act="heads-open">' + label +
+        '</button><button type="button" class="note-x" data-act="heads-dismiss" aria-label="关闭提醒">×</button></div>';
+    }
+    return '<div class="note open" id="heads"><div class="note-top"><span>行前注意</span>' +
+      '<button type="button" data-act="heads-dismiss" aria-label="关闭提醒">×</button></div><ul>' +
+      items.map(function (item) { return "<li>" + esc(item.text) + "</li>"; }).join("") + "</ul></div>";
   }
 
   function badges(p) {
     let html = "";
-    const optional = isOptionalPin(p);
-    if (optional) html += '<span class="badge opt">备选</span>';
+    if (isOptionalPin(p)) html += '<span class="badge opt">备选</span>';
     if (p.closed) html += '<span class="badge shut">休息</span>';
     return html;
   }
 
   function placeButton(p, num) {
     const dim = !state.cats.has(p.c);
-    const numCls = num ? (isOptionalPin(p) ? "opt" : "") : "none";
+    const numCls = "c-" + p.c + (num ? (isOptionalPin(p) ? " opt" : "") : " none");
     const numTxt = num ? String(num) : "·";
-    const hours = p.hours ? '<span class="hrs' + (p.closed ? " shut" : "") + '">' + esc(p.hours) + "</span>" : '<span class="meta">未录营业时间</span>';
+    const hours = p.hours
+      ? '<span class="hrs' + (p.closed ? " shut" : "") + '">' + esc(p.hours) + "</span>"
+      : '<span class="meta">未录营业时间</span>';
     const note = p.note ? '<span class="meta">' + esc(p.note) + "</span>" : "";
     const links = (p.links && p.links.length) ? '<div class="row-links">' + linkHtml(p.links) + "</div>" : "";
     return '<div class="row' + (dim ? " dim" : "") + (state.selected === p.id ? " sel" : "") + '">' +
@@ -473,28 +497,53 @@
       '<span class="meta">' + hours + "</span>" + note + "</span></button>" + links + "</div>";
   }
 
+  function modeControl() {
+    return '<div class="seg" role="group" aria-label="第3天路线">' +
+      '<button type="button" data-act="mode" data-mode="tainan" aria-pressed="' + (state.day3Mode === "tainan") + '" class="' + (state.day3Mode === "tainan" ? "on" : "") + '">直达臺南</button>' +
+      '<button type="button" data-act="mode" data-mode="taichung" aria-pressed="' + (state.day3Mode === "taichung") + '" class="' + (state.day3Mode === "taichung" ? "on" : "") + '">臺中速通</button>' +
+      "</div>" +
+      (state.day3Mode === "taichung"
+        ? '<button type="button" class="zoomchip" data-act="zoomcity" data-city="臺中">看臺中</button><button type="button" class="zoomchip" data-act="zoomcity" data-city="臺南">看臺南</button>'
+        : "");
+  }
+
+  function dayCardHtml(day) {
+    if (!day) {
+      return '<article class="daycard"><p class="kicker">12/16–12/21 · 两人</p><h2>台湾</h2>' +
+        '<p class="quiet">' + esc(TRIP.depart) + "</p></article>";
+    }
+    const hotel = TRIP.hotels[day.hotel];
+    return '<article class="daycard"><p class="kicker">D' + day.id + " · " + esc(day.date + " " + day.wd) + "</p>" +
+      "<h2>" + esc(day.area) + "</h2>" +
+      '<button type="button" class="hotel-line" data-act="place" data-id="hotel-' + hotel.k + '">' +
+      '<span class="hotel-k">今晚 · ' + esc(hotel.stay) + "</span>" +
+      '<span class="hotel-n">' + esc(hotel.n) + "</span></button>" +
+      (day.id === 3 ? modeControl() : "") +
+      "</article>";
+  }
+
+  function sheetLabel() {
+    if (!mobile()) return "";
+    if (state.sheetLevel === 0) return "展开";
+    if (state.sheetLevel === 1) return "全屏";
+    return "收起";
+  }
+
   function renderPlan() {
     if (state.day === 0) {
       const days = TRIP.days.map(function (day) {
         return '<li><button type="button" data-act="day" data-day="' + day.id + '">' +
-          "<b>D" + day.id + "</b><span class=\"when\">" + esc(day.date + " " + day.wd) + "</span>" +
+          "<b>D" + day.id + '</b><span class="when">' + esc(day.date + " " + day.wd) + "</span>" +
           '<span class="area">' + esc(day.area) + "</span></button></li>";
       }).join("");
-      const stays = [
-        ["tango", 1],
-        ["provintia", 3],
-        ["chateau", 4],
-        ["uij", 5],
-      ].map(function (pair) {
+      const stays = [["tango", 1], ["provintia", 3], ["chateau", 4], ["uij", 5]].map(function (pair) {
         const hotel = TRIP.hotels[pair[0]];
         return '<li><button type="button" data-act="stay" data-day="' + pair[1] + '" data-hotel="' + hotel.k + '">' +
           '<span class="stay-when">' + esc(hotel.stay + " · " + hotel.ct) + "</span>" +
           '<span class="stay-name">' + esc(hotel.n) + "</span></button></li>";
       }).join("");
       sheetBody.innerHTML =
-        '<p class="depart">' + esc(TRIP.depart) + "</p>" +
-        '<p class="blurb">实线：臺北 → 臺南 → 高雄 → 臺南。虚线：臺北 → 臺中（备选）→ 臺南。点城市进入当天。</p>' +
-        headsHtml(headsFor(0)) +
+        '<p class="blurb">臺北 → 臺南 → 高雄 → 臺南。虚线经过臺中，是备选。点城市或下面的一天。</p>' +
         '<div class="section-label">六天</div><ol class="daylist">' + days + "</ol>" +
         '<div class="section-label">住宿</div><ul class="stays">' + stays + "</ul>" +
         wishSection();
@@ -502,14 +551,7 @@
     }
     const day = currentDay();
     const nums = numberMap(day);
-    let html = "";
-    if (day.people) html += '<p class="people"><b>同伴 </b>' + esc(day.people) + "</p>";
-    html += headsHtml(headsFor(day.id));
-    if (day.id === 3) {
-      html += '<p class="blurb">' + (state.day3Mode === "taichung"
-        ? "这一天走臺中，再进臺南。看臺中 / 看臺南可以把地图拉近。"
-        : "这一天直达臺南。要改走臺中，打开上面的「臺中速通」。") + "</p>";
-    }
+    let html = day.people ? '<p class="quiet">' + esc(day.people) + "</p>" : "";
     day.slots.forEach(function (slot) {
       if (!slotOn(slot)) return;
       const vis = slot.places.filter(shown);
@@ -530,14 +572,6 @@
       });
       html += "</section>";
     });
-    const hotel = TRIP.hotels[day.hotel];
-    const hotelId = "hotel-" + hotel.k;
-    html += '<div class="section-label">今晚住</div>' +
-      '<div class="row' + (state.cats.has("hotel") ? "" : " dim") + (state.selected === hotelId ? " sel" : "") + '">' +
-      '<button type="button" data-act="place" data-id="' + hotelId + '">' +
-      '<span class="num hotel">住</span><span class="txt"><span class="nm">' + esc(hotel.n) + "</span>" +
-      '<span class="meta">' + esc(hotel.stay + " · " + hotel.ct) + "</span>" +
-      '<span class="addr">' + esc(hotel.a) + "</span></span></button></div>";
     html += wishSection();
     sheetBody.innerHTML = html;
   }
@@ -582,8 +616,7 @@
         (p.closed ? '<div class="banner shut">当天休息</div>' : "") +
         (p.warn ? '<div class="banner warn">' + esc(p.warn) + "</div>" : "") +
         '<div class="detail"><div class="detail-kicker"><i class="dot ' + esc(p.c) + '"></i>' +
-        esc(CAT_LABEL[p.c] || "") + badges(p) + "</div>" +
-        "<h3>" + esc(p.n) + "</h3>" +
+        esc(CAT_LABEL[p.c] || "") + badges(p) + "</div><h3>" + esc(p.n) + "</h3>" +
         '<p class="kv"><b>时段</b>' + esc(p.slotLabel || "") + "</p>" +
         (slotNote ? '<p class="kv"><b>时段备注</b>' + esc(slotNote) + "</p>" : "") +
         '<p class="kv"><b>当天营业</b>' + esc(p.hours || "未录营业时间") + "</p>" +
@@ -597,7 +630,7 @@
     if (item.kind === "hotel") {
       const h = item.hotel;
       sheetBody.innerHTML =
-        '<div class="detail"><div class="detail-kicker">酒店 · 住宿</div><h3>' + esc(h.n) + "</h3>" +
+        '<div class="detail"><div class="detail-kicker">住宿</div><h3>' + esc(h.n) + "</h3>" +
         '<p class="kv"><b>哪几晚</b>' + esc(h.stay + " · " + h.ct) + "</p>" +
         '<p class="kv"><b>地址</b>' + esc(h.a) + "</p>" +
         '<a class="maps" href="' + esc(mapsHref(h.n, h.a, h.ct)) + '" target="_blank" rel="noopener noreferrer">在 Google 地图中打开</a></div>';
@@ -618,27 +651,18 @@
 
   function renderSheet() {
     const day = currentDay();
-    let title = "总览";
-    let sub = "12/16–12/21 · 两人";
+    const tool = mobile() ? '<button type="button" class="texty" data-act="sheet">' + sheetLabel() + "</button>" : "";
     if (state.selected && catalog.has(state.selected)) {
-      const item = catalog.get(state.selected);
-      title = item.kind === "place" ? item.place.n : item.kind === "hotel" ? item.hotel.n : item.wish.n;
-      sub = item.kind === "place" ? (item.place.slotLabel || "") : item.kind === "hotel" ? "今晚住" : "种草";
       sheetHead.innerHTML =
-        '<button type="button" class="back" data-act="back">返回行程</button>' +
-        '<div class="titles"><strong>' + esc(title) + '</strong><span class="sub">' + esc(sub) + "</span></div>";
+        '<div class="head-tools"><button type="button" class="back" data-act="back">返回</button>' + tool + "</div>";
       renderDetail();
-      return;
+    } else {
+      sheetHead.innerHTML =
+        '<div class="head-tools">' + tool + "</div>" +
+        dayCardHtml(day) + noteHtml(state.day);
+      renderPlan();
     }
-    if (day) {
-      title = "D" + day.id + " · " + day.date + " " + day.wd;
-      sub = day.area + (day.id === 3 ? (state.day3Mode === "taichung" ? " · 经臺中" : " · 直达臺南") : "");
-    }
-    const tall = mobile() && sheet.offsetHeight > (PEEK + openHeight()) / 2;
-    sheetHead.innerHTML =
-      '<div class="titles"><strong>' + esc(title) + '</strong><span class="sub">' + esc(sub) + "</span></div>" +
-      '<button type="button" class="texty" data-act="sheet">' + (tall ? "收起" : "展开") + "</button>";
-    renderPlan();
+    fitPeek();
   }
 
   function renderChrome() {
@@ -651,28 +675,19 @@
     const chips = CATS.map(function (pair) {
       const on = state.cats.has(pair[0]);
       return '<button type="button" class="chip ' + pair[0] + (on ? " on" : "") + '" data-act="cat" data-cat="' + pair[0] +
-        '" aria-pressed="' + on + '"><i class="dot ' + pair[0] + '"></i>' + pair[1] + "</button>";
+        '" aria-pressed="' + on + '"><i class="dot"></i>' + pair[1] + "</button>";
     }).join("");
     const allOn = CATS.every(function (pair) { return state.cats.has(pair[0]); });
-    const extra = (allOn ? "" : '<button type="button" class="zoomchip" data-act="allcats">全部显示</button>') +
+    const extra = (allOn ? "" : '<button type="button" class="zoomchip" data-act="allcats">全部</button>') +
       '<button type="button" class="chip toggle' + (state.showOptional ? " on" : "") + '" data-act="opt" aria-pressed="' + state.showOptional + '">显示备选</button>' +
-      '<button type="button" class="chip toggle' + (state.showWish ? " on" : "") + '" data-act="wish" aria-pressed="' + state.showWish + '">种草层</button>';
-    let mode = "";
-    if (state.day === 3) {
-      mode = '<div class="seg" role="group" aria-label="第3天路线">' +
-        '<button type="button" data-act="mode" data-mode="tainan" aria-pressed="' + (state.day3Mode === "tainan") + '" class="' + (state.day3Mode === "tainan" ? "on" : "") + '">直达臺南</button>' +
-        '<button type="button" data-act="mode" data-mode="taichung" aria-pressed="' + (state.day3Mode === "taichung") + '" class="' + (state.day3Mode === "taichung" ? "on" : "") + '">臺中速通</button>' +
-        "</div>";
-      if (state.day3Mode === "taichung") {
-        mode += '<button type="button" class="zoomchip" data-act="zoomcity" data-city="臺中">看臺中</button>' +
-          '<button type="button" class="zoomchip" data-act="zoomcity" data-city="臺南">看臺南</button>';
-      }
-    }
+      '<button type="button" class="chip toggle' + (state.showWish ? " on" : "") + '" data-act="wish" aria-pressed="' + state.showWish + '">种草层</button>' +
+      '<button type="button" class="zoomchip" data-act="heads">提醒</button>';
     topEl.innerHTML =
-      '<div class="brand"><span class="seal" aria-hidden="true">台</span><div class="brand-text"><strong>台湾行程</strong><span>12/16–12/21 · 两人</span></div>' +
-      '<button type="button" class="ghost" data-act="heads">提醒</button></div>' +
-      '<div class="tabs" role="tablist">' + tabs + "</div>" +
-      '<div class="filters">' + chips + extra + mode + "</div>";
+      '<div class="floatbar"><div class="pills" role="tablist">' + tabs + "</div>" +
+      '<button type="button" class="filter-toggle' + (state.filtersOpen ? " on" : "") + '" data-act="filters" aria-expanded="' + state.filtersOpen + '">筛选</button></div>' +
+      '<div class="filterrow">' + chips + extra + "</div>";
+    app.classList.toggle("filters-open", state.filtersOpen);
+    document.title = state.day === 0 ? "台湾行程 · 总览" : "台湾行程 · D" + state.day;
   }
 
   function writeHash() {
@@ -680,7 +695,6 @@
     if (state.day > 0) hash = "#d" + state.day + (state.day === 3 && state.day3Mode === "taichung" ? "-taichung" : "");
     if (location.hash !== hash) history.replaceState(null, "", hash);
   }
-
   function readHash() {
     const m = /^#d([1-6])(?:-(tainan|taichung))?$/.exec(location.hash);
     if (!m) return;
@@ -690,17 +704,15 @@
 
   function renderAll(opts) {
     opts = opts || {};
-    if (opts.collapse && mobile()) setSheetHeight(PEEK);
+    if (opts.collapse) state.sheetLevel = 0;
     renderChrome();
-    renderMap(!!opts.fit, !!opts.animate);
     renderSheet();
-    document.title = state.day === 0 ? "台湾行程 · 总览" : "台湾行程 · D" + state.day;
+    renderMap(!!opts.fit, !!opts.animate);
   }
 
   function openDay(day, mode) {
     state.day = day;
     state.selected = null;
-    state.forceHeads = false;
     if (mode) state.day3Mode = mode;
     writeHash();
     renderAll({ fit: true, animate: true, collapse: true });
@@ -716,9 +728,8 @@
       if (!marker) return;
       const z = Math.max(map.getZoom(), 17);
       const pt = map.project(marker.getLatLng(), z);
-      if (mobile()) pt.y += sheet.offsetHeight * 0.32;
-      const center = map.unproject(pt, z);
-      map.flyTo(center, z, { animate: !reduceMotion, duration: 0.45 });
+      if (mobile()) pt.y += sheet.offsetHeight * 0.28;
+      map.flyTo(map.unproject(pt, z), z, { animate: !reduceMotion, duration: 0.65 });
     };
     if (rec.inCluster && cluster.getVisibleParent) {
       const parent = cluster.getVisibleParent(rec.marker);
@@ -730,37 +741,36 @@
     apply();
   }
 
+  function ensureHalf() {
+    if (mobile() && state.sheetLevel === 0) setSheetLevel(1);
+  }
+
   function select(id) {
     const item = catalog.get(id);
     if (!item) return;
-    if (item.kind === "place" && !state.cats.has(item.place.c)) {
-      state.cats.add(item.place.c);
+    const enable = function (turnOn) {
+      turnOn();
       state.selected = id;
       renderAll({ fit: false });
-      bumpSheet();
+      ensureHalf();
       focusMarker(id);
+    };
+    if (item.kind === "place" && !state.cats.has(item.place.c)) {
+      enable(function () { state.cats.add(item.place.c); state.filtersOpen = true; });
       return;
     }
     if (item.kind === "hotel" && !state.cats.has("hotel")) {
-      state.cats.add("hotel");
-      state.selected = id;
-      renderAll({ fit: false });
-      bumpSheet();
-      focusMarker(id);
+      enable(function () { state.cats.add("hotel"); });
       return;
     }
     if (item.kind === "wish" && !state.showWish) {
-      state.showWish = true;
-      state.selected = id;
-      renderAll({ fit: false });
-      bumpSheet();
-      focusMarker(id);
+      enable(function () { state.showWish = true; });
       return;
     }
     state.selected = id;
     paintIcons();
     renderSheet();
-    bumpSheet();
+    ensureHalf();
     focusMarker(id);
   }
 
@@ -815,23 +825,27 @@
       renderSheet();
     } else if (act === "sheet") {
       if (!mobile()) return;
-      const tall = sheet.offsetHeight > (PEEK + openHeight()) / 2;
-      setSheetHeight(tall ? PEEK : openHeight());
+      setSheetLevel((state.sheetLevel + 1) % 3);
       renderSheet();
-    } else if (act === "heads") {
-      state.forceHeads = true;
+    } else if (act === "filters") {
+      state.filtersOpen = !state.filtersOpen;
+      renderChrome();
+    } else if (act === "heads" || act === "heads-open") {
+      state.headsDismissed = false;
+      state.headsOpen = true;
       if (state.selected) state.selected = null;
       renderSheet();
-      if (mobile()) setSheetHeight(Math.min(window.innerHeight * 0.62, 560));
-      const box = document.getElementById("heads");
-      if (box) box.scrollIntoView({ block: "nearest" });
+      if (mobile() && state.sheetLevel === 0) setSheetLevel(1);
+    } else if (act === "heads-dismiss") {
+      state.headsDismissed = true;
+      state.headsOpen = false;
+      renderSheet();
     } else if (act === "stay") {
       state.day = Number(t.dataset.day);
       state.selected = "hotel-" + t.dataset.hotel;
-      state.forceHeads = false;
       writeHash();
-      renderAll({ fit: false });
-      bumpSheet();
+      renderAll({ fit: false, collapse: true });
+      ensureHalf();
       focusMarker(state.selected);
     }
   });
@@ -840,6 +854,7 @@
   handle.addEventListener("pointerdown", function (e) {
     if (!mobile()) return;
     drag = { y: e.clientY, h: sheet.offsetHeight, moved: false };
+    sheet.classList.add("dragging");
     handle.setPointerCapture(e.pointerId);
   });
   handle.addEventListener("pointermove", function (e) {
@@ -850,11 +865,17 @@
   });
   handle.addEventListener("pointerup", function () {
     if (!drag) return;
-    const moved = drag.moved;
+    sheet.classList.remove("dragging");
     const h = sheet.offsetHeight;
     drag = null;
-    if (!moved) setSheetHeight(h > (PEEK + openHeight()) / 2 ? PEEK : openHeight());
-    else setSheetHeight(h > (PEEK + openHeight()) / 2 ? openHeight() : PEEK);
+    const stops = sheetStops();
+    let best = 0;
+    let dist = Infinity;
+    stops.forEach(function (stop, i) {
+      const d = Math.abs(stop - h);
+      if (d < dist) { dist = d; best = i; }
+    });
+    setSheetLevel(best);
     renderSheet();
   });
 
@@ -875,7 +896,6 @@
     map.invalidateSize();
     renderAll({ fit: true, animate: false, collapse: true });
     if (map.getSize().y < 80) {
-      document.getElementById("stage").style.height = Math.max(240, window.innerHeight - topEl.offsetHeight) + "px";
       map.invalidateSize();
       renderMap(true, false);
     }
